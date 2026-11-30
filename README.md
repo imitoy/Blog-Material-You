@@ -326,38 +326,70 @@ GET /media?src=/img/avatar.svg&w=160&fit=cover   # square crop
   once; files are written to a temporary name and renamed, so a reader never
   sees a half-written image.
 
-## Code font: Maple Mono NF, self-hosted
+## Code font: Maple Mono NF CN, self-hosted
 
-Code — fenced blocks and inline spans alike — is set in **Maple Mono NF**, which
+Code — fenced blocks and inline spans alike — is set in **Maple Mono NF CN**, which
 ships with the site, so every visitor sees the same font whether or not it is
 installed locally. Two subset files live in `blog/public/fonts/` and are served
 from `/fonts/`:
 
 | File | Contents | Size |
 |------|----------|------|
-| `maple-mono-nf-latin.woff2` | Latin, punctuation, arrows, box drawing, geometric shapes, braille | ~45 KB |
-| `maple-mono-nf-cn-cjk.woff2` | GB2312 (7445 hanzi) plus CJK and fullwidth punctuation | ~1.7 MB |
+| `maple-mono-nf-latin.woff2` | Latin, punctuation, arrows, box drawing, geometric shapes, braille | 45,952 B |
+| `maple-mono-nf-cn-cjk.woff2` | GB2312 (7445 hanzi) plus CJK and fullwidth punctuation | 1,714,716 B |
 
-They are two `@font-face` rules with different family names, listed small-first in
-`--font-mono` (`blog/public/css/root.css`): Latin characters hit the 45 KB face and
-render immediately, while Chinese falls through to the second one. The CJK face
-declares a `unicode-range`, so its 1.7 MB is only fetched when a code block actually
-contains Chinese — no JavaScript, and nothing extra downloaded on pages that don't.
-Both use `font-display: swap` and are cached for 30 days as immutable.
+Both `@font-face` rules **share one family name** and are split by `unicode-range`:
+Latin characters hit only the 45 KB face, and the 1.7 MB CJK face is fetched only
+when a code block actually contains Chinese — no JavaScript, and nothing extra
+downloaded on pages that don't. Both use `font-display: swap` and are cached for
+30 days as immutable.
 
-Regenerate the subsets from a local copy of the font:
+One family name rather than two (the earlier implementation used
+`"Maple Mono NF"` + `"Maple Mono NF CN"`) keeps the first entry of
+`getComputedStyle(el).fontFamily` stable: with two names it depends on which half
+the reader has installed, which makes "is the font actually applied?" checks
+misleading.
+
+`local()` comes before `url()` in `src`, so readers who have the font download
+nothing and everyone else gets the self-hosted file. All three names are listed
+(family, full and PostScript) because desktop fontconfig matches by family while
+**Chromium on Linux matches `local()` by full/PostScript name**; with only the
+family name it declares the face failed and fetches the woff2 anyway (measured:
+family name only → a 45 KB request; all three → zero requests).
+
+### Rebuilding the subsets
+
+Requires **fonttools (`pyftsubset`)** and **brotli**; either one missing aborts
+before anything is written:
 
 ```bash
 python3 -m pip install --user fonttools brotli
-bash scripts/build-fonts.sh                    # MAPLE_TTF=/path/to/font.ttf to override
 ```
 
+The source font path is not hard-coded: the script reads `MAPLE_TTF`, otherwise
+falls back to the `Maple Mono NF CN` regular face installed in fontconfig, and
+fails with a download link if neither exists.
+
+```bash
+bash scripts/build-fonts.sh                    # use the font installed here
+MAPLE_TTF=/path/to/MapleMono-NF-CN-Regular.ttf bash scripts/build-fonts.sh
+```
+
+Output goes to `blog/public/fonts/` and the script finishes with a size check. The
+byte counts in the table above are the baselines, with a ±2% tolerance: the same
+TTF and unicode ranges still shift by tens to hundreds of bytes across
+fonttools/brotli versions (measured at 45,980 B / 1,714,956 B with fonttools
+4.69). Beyond 2% the subset ranges changed — update the script's baselines, this
+table, **and the two `unicode-range` declarations in `root.css`** together, or
+glyphs land in the wrong file.
+
 To cover characters outside GB2312, widen the character list in
-`scripts/build-fonts.sh` (for example by adding `U+4E00-9FFF` to `--unicodes`); the
-CJK file then grows to about 5 MB for the whole CJK block.
+`scripts/build-fonts.sh` (for example by adding `U+4E00-9FFF` to `--unicodes`);
+the CJK file then grows to about 5 MB for the whole CJK block.
 
 The font is licensed under the **SIL Open Font License 1.1**; the license text ships
 next to the files as `blog/public/fonts/OFL.txt`.
+
 
 ## Seamless navigation
 
