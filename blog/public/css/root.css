@@ -1,42 +1,60 @@
 /* ===== 字体 =====
-   Maple Mono NF / Maple Mono NF CN —— 自托管代码字体（SIL OFL 1.1，见
-   blog/public/fonts/OFL.txt）。上游：https://github.com/subframe7536/maple-font
+   Maple Mono NF CN —— 自托管代码字体（SIL OFL 1.1，见 blog/public/fonts/OFL.txt）。
+   上游：https://github.com/subframe7536/maple-font
    两个文件由 `bash scripts/build-fonts.sh` 从 MapleMono-NF-CN-Regular.ttf
-   子集化得出，按体积从小到大拆成两份：
+   子集化得出，按体积拆成两份：
 
    · maple-mono-nf-latin.woff2（约 45 KB）拉丁、标点、箭头、制表、几何、盲文。
-     代码里出现最多的就是这些，含代码的页面几乎一定用它。
    · maple-mono-nf-cn-cjk.woff2（约 1.7 MB）GB2312 全集 7445 汉字 + 全角标点。
-     只在代码里真的出现汉字时才下载 —— 用 unicode-range 声明覆盖范围即可，
-     不需要 JavaScript，也不用为中文单独加一次请求。
 
-   两份用不同的族名，字体栈里小份在前：拉丁字符由第一份直接命中，汉字因为
-   第一份没有字形而落到第二份，这就是“先小后大”的加载顺序。 */
+   两条 @font-face **共用同一个族名**，靠 unicode-range 分工：拉丁字符只取
+   45 KB 那份，代码里真的出现汉字时才多取 1.7 MB 那份 —— 不需要 JavaScript。
+   用同一个族名而不是两个（早期版本是 "Maple Mono NF" + "Maple Mono NF CN"），
+   是为了让 `getComputedStyle(el).fontFamily` 的首项恒定：双族名时首项取决于
+   本机装了哪一份，排查“字体到底有没有生效”时会得到误导性的结果。
+
+   `local()` 排在 `url()` 前面：装过该字体的读者零下载，没装的才取自托管文件。
+   三个名字都要写 —— 桌面 fontconfig 按族名匹配，而 **Chromium 在 Linux 上按
+   全名 / PostScript 名匹配**，只写族名时它会判定 local() 失败并照旧下载
+   woff2（实测：族名 → 45 KB 请求；补上后 → 0 请求）。 */
+
 @font-face {
-    font-family: "Maple Mono NF";
-    src: url("/fonts/maple-mono-nf-latin.woff2") format("woff2");
+    font-family: "Maple Mono NF CN";
+    src: local("Maple Mono NF CN"),
+         local("Maple Mono NF CN Regular"),
+         local("MapleMonoNF-CN-Regular"),
+         url("/fonts/maple-mono-nf-latin.woff2") format("woff2");
     font-weight: 400;
     font-style: normal;
     font-display: swap;
+    /* 与 latin 子集的实际内容一致，逐段对齐 build-fonts.sh 的 LATIN_RANGES。
+       范围外的字不会落到这份文件上，否则会因为“声明了却没有字形”而跳过后面的
+       CJK 那份。 */
+    unicode-range:
+        U+0020-007E, U+00A0-00FF, U+2000-206F, U+20A0-20BF, U+2100-214F,
+        U+2190-21FF, U+2200-22FF, U+2500-257F, U+25A0-25FF, U+2600-27BF, U+2800-28FF;
 }
 
 @font-face {
     font-family: "Maple Mono NF CN";
-    src: url("/fonts/maple-mono-nf-cn-cjk.woff2") format("woff2");
+    src: local("Maple Mono NF CN"),
+         local("Maple Mono NF CN Regular"),
+         local("MapleMonoNF-CN-Regular"),
+         url("/fonts/maple-mono-nf-cn-cjk.woff2") format("woff2");
     font-weight: 400;
     font-style: normal;
     font-display: swap;
-    /* 与子集的实际内容一致：汉字、CJK 标点、全角标点。范围之外的字不会
+    /* 与 CJK 子集的实际内容一致：汉字、CJK 标点、全角标点。范围之外的字不会
        触发这份 1.7 MB 的下载，哪怕 @font-face 已经声明。 */
     unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF;
 }
 
-/* 等宽字体栈——站点所有代码文本（``` 代码块、` 行内代码、kbd/samp）共用这一处。
-   前两个是自托管字体，后面的兜底只在字体加载失败时才会用到；这里刻意不写
-   "Fira Code"、"Source Code Pro" 这类名字——本机没装时它们会被 fontconfig
-   替换成比例字体（实测落到 Noto Sans CJK），反而破坏代码块的等宽效果。 */
+/* 等宽字体栈——站点所有代码文本（``` 代码块、` 行内代码、kbd/samp）共用这一处，
+   由 css/code.css 统一引用。刻意不写 "Fira Code"、"Source Code Pro" 这类名字：
+   本机没装时 fontconfig 会把它们替换成比例字体（实测落到 Noto Sans CJK），
+   反而破坏代码块的等宽效果。 */
 :root {
-    --font-mono: "Maple Mono NF", "Maple Mono NF CN",
+    --font-mono: "Maple Mono NF CN",
         ui-monospace, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
