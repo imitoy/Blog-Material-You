@@ -15,6 +15,7 @@ import { VIEWS_DIR } from '../paths.ts';
 import { escapeHtml, formatDate, formatDateTime, truncate } from '../lib/text.ts';
 import { templateGlobals } from '../site-config.ts';
 import { renderMarkdown } from '../lib/markdown.ts';
+import { VERSION } from '../version.ts';
 import { type MediaOptions, mediaSrcset, mediaUrl } from '../media/resize.ts';
 
 /** Helpers injected into every template. */
@@ -131,6 +132,10 @@ export async function renderView(view: string, data: RenderData = {}): Promise<s
       currentPath: '/',
       styles: [],
       pageScripts: [],
+      // Cache-busting token for /css and /fonts links (see layouts/public.ejs).
+      // Those are served `immutable` for 7–30 days, so a release has to change
+      // the URL or returning visitors keep the old stylesheet forever.
+      assetVersion: VERSION,
       headExtra: '',
       bodyClass: '',
       ...data,
@@ -158,6 +163,10 @@ export async function renderPage(
       currentPath: '/',
       styles: [],
       pageScripts: [],
+      // Cache-busting token for /css and /fonts links (see layouts/public.ejs).
+      // Those are served `immutable` for 7–30 days, so a release has to change
+      // the URL or returning visitors keep the old stylesheet forever.
+      assetVersion: VERSION,
       headExtra: '',
       bodyClass: '',
       ...data,

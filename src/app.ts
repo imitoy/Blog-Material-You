@@ -22,6 +22,7 @@ import { createPublicApiRouter } from './routes/public-api.ts';
 import { createPublicPagesRouter } from './routes/public-pages.ts';
 import { createMediaRouter } from './routes/media.ts';
 import { getSiteSettings } from './site-config.ts';
+import { VERSION } from './version.ts';
 
 /**
  * Origins the profile page's music panel needs.
@@ -203,7 +204,7 @@ export async function createApp(options: AppOptions = {}): Promise<Express> {
       .send(
         `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">` +
           `<meta name="viewport" content="width=device-width,initial-scale=1">` +
-          `<title>404</title><link rel="stylesheet" href="/vendor/mdui/mdui.css">` +
+          `<title>404</title><link rel="stylesheet" href="/vendor/mdui/mdui.css?v=${VERSION}">` +
           `</head><body class="mdui-theme-auto"><div style="padding:48px;text-align:center">` +
           `<h1>404</h1><p>页面未找到</p><mdui-button href="/">返回首页</mdui-button></div></body></html>`,
       );

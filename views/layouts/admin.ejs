@@ -45,7 +45,7 @@
   <meta name="robots" content="noindex, nofollow">
   <title><%= seo.title %></title>
   <meta name="description" content="<%= seo.desc %>">
-  <link rel="stylesheet" href="/css/admin.css">
+  <link rel="stylesheet" href="/css/admin.css?v=<%= assetVersion %>">
 
   <!-- The theme colour, applied before the first paint. `admin.css` used to
        hard-code `--admin-accent` and rely on admin.js to overwrite it after a
@@ -54,7 +54,7 @@
        authoritative on load, and it works with JavaScript disabled. -->
   <style>:root { --admin-accent: <%= colorScheme.seed %>; }</style>
 
-  <script type="module" src="/js/admin.js"></script>
+  <script type="module" src="/js/admin.js?v=<%= assetVersion %>"></script>
 </head>
 <body class="admin-body" data-accent="<%= colorScheme.seed %>">
 <% if (!shell) { %>

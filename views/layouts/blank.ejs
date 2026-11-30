@@ -9,11 +9,12 @@
   <meta name="theme-color" content="<%= site.themeColor %>">
   <% } %>
   <link rel="canonical" href="<%= seo.canonicalUrl %>">
+  <%# Same `?v=` rule as layouts/public.ejs: /css is served immutable for 7 days. %>
   <% (styles || []).forEach(function (entry) { %>
     <% if (typeof entry === 'string') { %>
-  <link rel="stylesheet" href="<%= entry %>">
+  <link rel="stylesheet" href="<%= entry %><%= entry.indexOf('?') === -1 ? '?v=' + assetVersion : '' %>">
     <% } else { %>
-  <link rel="stylesheet" href="<%= entry.href %>"<% if (entry.media) { %> media="<%= entry.media %>"<% } %>>
+  <link rel="stylesheet" href="<%= entry.href %><%= entry.href.indexOf('?') === -1 ? '?v=' + assetVersion : '' %>"<% if (entry.media) { %> media="<%= entry.media %>"<% } %>>
     <% } %>
   <% }); %>
   <%- headExtra || '' %>
