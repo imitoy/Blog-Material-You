@@ -56,10 +56,12 @@ Blog-Material-You/
 │   ├── data/                 # 运行状态（已 gitignore）：凭据、评论、访客、
 │   │                         # TOTP、会话、站点/日历/图床设置
 │   ├── locales.yml           # 旧版翻译文件，仅作参考（运行时已不使用）
-│   └── public/               # 静态资源，通过 /css、/js、/icon、/img 等路径提供
+│   └── public/               # 静态资源，通过 /css、/js、/icon、/img、/fonts 等路径提供
+│       ├── fonts/            # 自托管的 Maple Mono NF 子集与 OFL.txt（SIL OFL 1.1）
 │       └── vendor/           # 生成目录：从 node_modules 复制来的 mdui、KaTeX、highlight.js
 ├── scripts/
 │   ├── sync-assets.mjs       # 把 mdui/KaTeX/highlight.js 复制到 blog/public/vendor
+│   ├── build-fonts.sh        # 把 Maple Mono NF CN 子集化为 blog/public/fonts 下的 woff2
 │   ├── import-legacy-mariadb.mjs  # 从旧 MariaDB 安装一次性迁移
 │   └── passwd-reset.mjs      # 离线重置管理员凭据（npm run passwd-reset）
 ├── Dockerfile                # node:24-alpine、非 root 用户、HEALTHCHECK
@@ -300,6 +302,60 @@ GET /media?src=/img/avatar.svg&w=160&fit=cover   # 正方形裁剪
 - **缓存键**：源文件路径、体积、mtime，加上请求的尺寸、裁剪方式与格式的 SHA-256。因此就地替换图片无需任何手动失效——URL 不变但 ETag 变了；响应带一年 `immutable`。超过 30 天未被使用的条目会被清理，整个目录随时可以直接删除。
 - **刻意加上边界**：只接受 `/uploads`、`/avatars`、`/img` 下的本地文件（解码后的路径会再次与这三个目录比对，`..` 与 `%2e%2e` 都逃不出去）；宽高会向上对齐到固定档位且上限 2560 px；质量按格式固定；`w`/`h` 必填——所以 `/media` 既不能当开放代理，也不能被用来刷出无限缓存。
 - **并发**：同一变体的并发请求只跑一次 sharp；缓存文件先写临时名再 rename，读者不会看到写了一半的图片。
+
+## 代码字体：自托管的 Maple Mono NF CN
+
+代码——围栏代码块和行内代码——统一使用 **Maple Mono NF CN**，字体随站点一起分发，
+所以访客装没装这个字体，看到的都是同一套字形。两份子集放在 `blog/public/fonts/`，
+通过 `/fonts/` 提供：
+
+| 文件 | 内容 | 体积 |
+|------|------|------|
+| `maple-mono-nf-latin.woff2` | 拉丁字母、标点、箭头、制表符、几何图形、盲文 | 45,952 B |
+| `maple-mono-nf-cn-cjk.woff2` | GB2312 全集（7445 汉字）+ CJK 标点 + 全角标点 | 1,714,716 B |
+
+两条 `@font-face` **共用同一个族名**，靠 `unicode-range` 分工：拉丁字符只命中
+45 KB 那份，代码里真的出现汉字时才去取 1.7 MB 的那份——不需要 JavaScript，没有
+中文的页面也不会多下载一个字节。两份都写了 `font-display: swap`，按不可变资源
+缓存 30 天。
+
+用同一个族名而不是两个（早期实现是 `"Maple Mono NF"` + `"Maple Mono NF CN"`），
+是为了让 `getComputedStyle(el).fontFamily` 的首项恒定——双族名时首项取决于本机装
+了哪一份，排查“字体到底有没有生效”会得到误导性的结果。
+
+`src` 里 `local()` 排在 `url()` 前面：装过该字体的读者零下载，没装的才取自托管
+文件。三个名字都要写（族名、全名、PostScript 名）——桌面 fontconfig 按族名匹配，
+而 **Chromium 在 Linux 上按全名 / PostScript 名匹配**，只写族名时它会判定 `local()`
+失败并照旧下载 woff2（实测：只写族名 → 45 KB 请求；补齐后 → 0 请求）。
+
+### 如何重建字体子集
+
+依赖 **fonttools（`pyftsubset`）** 与 **brotli**，两者缺一都会在动手前报错退出：
+
+```bash
+python3 -m pip install --user fonttools brotli
+```
+
+源字体不写死路径：优先读 `MAPLE_TTF`，否则用 fontconfig 里已安装的
+`Maple Mono NF CN` 常规体，都没有就报错并给出下载地址。
+
+```bash
+bash scripts/build-fonts.sh                    # 用系统已安装的字体
+MAPLE_TTF=/path/to/MapleMono-NF-CN-Regular.ttf bash scripts/build-fonts.sh
+```
+
+产物写入 `blog/public/fonts/`，脚本最后做一次体积校验。上表的两个字节数就是
+基线，允许 ±2% 偏差：同样的源 TTF 与 unicode 范围，换 fonttools/brotli 版本也会
+差几十到几百字节（实测 fonttools 4.69 下为 45,980 B / 1,714,956 B）。偏差超过 2%
+说明子集范围被改过——此时要同步更新脚本里的基线、上表数字，**以及 `root.css` 里
+两条 `unicode-range`**，三者必须一致，否则字体会落到错误的那一份上。
+
+要覆盖 GB2312 之外的生僻字，把 `scripts/build-fonts.sh` 里的字符范围放宽（例如给
+`--unicodes` 加上 `U+4E00-9FFF`），中文那份会增长到约 5 MB。
+
+字体以 **SIL Open Font License 1.1** 授权，许可全文随字体一起放在
+`blog/public/fonts/OFL.txt`。
+
 
 ## 无缝导航
 
@@ -551,7 +607,7 @@ profile:
 |------|--------|------|
 | `BMY_BLOG_DIR` | `./blog` | 内容 + 静态资源 + 运行状态的根目录 |
 | `BMY_DATA_DIR` | `$BMY_BLOG_DIR/data` | 运行状态（凭据、评论、访客、TOTP、设置、会话、`image-cache/`） |
-| `BMY_PUBLIC_DIR` | `$BMY_BLOG_DIR/public` | 静态资源（css/js/icon/img/vendor/avatars/uploads） |
+| `BMY_PUBLIC_DIR` | `$BMY_BLOG_DIR/public` | 静态资源（css/js/icon/img/fonts/vendor/avatars/uploads） |
 | `BMY_VIEWS_DIR` | `./views` | EJS 模板目录 |
 | `BMY_CONFIG_FILE` | `./_config.yml` | 站点配置文件路径（见上文） |
 
@@ -960,6 +1016,7 @@ volumes:
 | KaTeX | MIT | [katex.org](https://katex.org) |
 | highlight.js | BSD-3-Clause | [highlightjs.org](https://highlightjs.org) |
 | markdown-it | MIT | [markdown-it.github.io](https://markdown-it.github.io) |
+| Maple Mono NF CN（代码字体，已子集化） | SIL OFL 1.1 | [github.com/subframe7536/maple-font](https://github.com/subframe7536/maple-font) |
 
 ### 存储、媒体与服务
 

@@ -22,6 +22,7 @@ import { createPublicApiRouter } from './routes/public-api.ts';
 import { createPublicPagesRouter } from './routes/public-pages.ts';
 import { createMediaRouter } from './routes/media.ts';
 import { getSiteSettings } from './site-config.ts';
+import { VERSION } from './version.ts';
 
 /**
  * Origins the profile page's music panel needs.
@@ -158,6 +159,9 @@ export async function createApp(options: AppOptions = {}): Promise<Express> {
   app.use('/js', express.static(path.join(PUBLIC_DIR, 'js'), staticOptions(7 * DAY_MS, true)));
   app.use('/icon', express.static(path.join(PUBLIC_DIR, 'icon'), staticOptions(30 * DAY_MS, true)));
   app.use('/img', express.static(path.join(PUBLIC_DIR, 'img'), staticOptions(7 * DAY_MS, true)));
+  // Self-hosted code font (Maple Mono NF, SIL OFL 1.1). Ships with the site and
+  // never changes without a new build, so it is cached like /vendor.
+  app.use('/fonts', express.static(path.join(PUBLIC_DIR, 'fonts'), staticOptions(30 * DAY_MS, true)));
   // Uploads change over time, so cache briefly (matches the original's 1 hour).
   app.use('/avatars', express.static(AVATARS_DIR, staticOptions(60 * 60 * 1000, false)));
   app.use('/uploads', express.static(UPLOADS_DIR, staticOptions(60 * 60 * 1000, false)));
@@ -200,7 +204,7 @@ export async function createApp(options: AppOptions = {}): Promise<Express> {
       .send(
         `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">` +
           `<meta name="viewport" content="width=device-width,initial-scale=1">` +
-          `<title>404</title><link rel="stylesheet" href="/vendor/mdui/mdui.css">` +
+          `<title>404</title><link rel="stylesheet" href="/vendor/mdui/mdui.css?v=${VERSION}">` +
           `</head><body class="mdui-theme-auto"><div style="padding:48px;text-align:center">` +
           `<h1>404</h1><p>页面未找到</p><mdui-button href="/">返回首页</mdui-button></div></body></html>`,
       );

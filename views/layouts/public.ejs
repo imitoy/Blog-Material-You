@@ -27,7 +27,7 @@
 
   <!-- mdui 2 (Material Design 3 Web Components) is vendored from npm, so the
        site never depends on a public CDN and the CSP can stay strict. -->
-  <link rel="stylesheet" href="/vendor/mdui/mdui.css">
+  <link rel="stylesheet" href="/vendor/mdui/mdui.css?v=<%= assetVersion %>">
 
   <!-- The Material You palette, generated from `theme.color` at request time.
        mdui's own `setColorScheme()` would do this in the browser, but doing it
@@ -36,21 +36,31 @@
        validated on the server instead of silently failing in the browser. -->
   <style><%- colorScheme.css %></style>
 
-  <script src="/vendor/mdui/mdui.global.js"></script>
+  <script src="/vendor/mdui/mdui.global.js?v=<%= assetVersion %>"></script>
 
-  <link rel="stylesheet" href="/css/root.css">
-  <link rel="stylesheet" href="/css/content-container.css">
-  <link rel="stylesheet" href="/css/navigation-drawer.css">
-  <link rel="stylesheet" href="/css/lists.css">
-  <link rel="stylesheet" href="/css/header-card.css">
+  <%# `?v=` is not decoration: /css, /js and /fonts are served `immutable` for
+      7–30 days (src/app.ts staticOptions), so without a token a returning
+      visitor keeps the previous stylesheet until it expires — which is how a
+      shipped fix can still look broken on a phone that cached the old code.css.
+      Bump VERSION (src/version.ts) whenever styles or fonts change. %>
+  <link rel="stylesheet" href="/css/root.css?v=<%= assetVersion %>">
+  <%# No `<link rel=preload as=font>` here. It would fire unconditionally, so it
+      downloads the 45 kB file even for readers whose @font-face is served by
+      `local()` from an installed font — that preload defeats the zero-download
+      path it was meant to speed up. `font-display: swap` keeps it invisible
+      rather than blank while the stylesheet's own fetch is in flight. %>
+  <link rel="stylesheet" href="/css/content-container.css?v=<%= assetVersion %>">
+  <link rel="stylesheet" href="/css/navigation-drawer.css?v=<%= assetVersion %>">
+  <link rel="stylesheet" href="/css/lists.css?v=<%= assetVersion %>">
+  <link rel="stylesheet" href="/css/header-card.css?v=<%= assetVersion %>">
   <!-- Loading indicator + content transition for seamless navigation. Shared by
        every page, so it never churns during a pjax swap. -->
-  <link rel="stylesheet" href="/css/pjax.css">
+  <link rel="stylesheet" href="/css/pjax.css?v=<%= assetVersion %>">
   <% (styles || []).forEach(function (entry) { %>
     <% if (typeof entry === 'string') { %>
-  <link rel="stylesheet" href="<%= entry %>">
+  <link rel="stylesheet" href="<%= entry %><%= entry.indexOf('?') === -1 ? '?v=' + assetVersion : '' %>">
     <% } else { %>
-  <link rel="stylesheet" href="<%= entry.href %>"<% if (entry.media) { %> media="<%= entry.media %>"<% } %>>
+  <link rel="stylesheet" href="<%= entry.href %><%= entry.href.indexOf('?') === -1 ? '?v=' + assetVersion : '' %>"<% if (entry.media) { %> media="<%= entry.media %>"<% } %>>
     <% } %>
   <% }); %>
   <%- headExtra || '' %>
@@ -105,11 +115,11 @@
     </mdui-layout-main>
   </mdui-layout>
 
-  <script src="/js/navigation-drawer.js"></script>
-  <script type="module" src="/js/app.js"></script>
-  <script type="module" src="/js/pjax.js"></script>
+  <script src="/js/navigation-drawer.js?v=<%= assetVersion %>"></script>
+  <script type="module" src="/js/app.js?v=<%= assetVersion %>"></script>
+  <script type="module" src="/js/pjax.js?v=<%= assetVersion %>"></script>
   <% (pageScripts || []).forEach(function (src) { %>
-  <script type="module" src="<%= src %>"></script>
+  <script type="module" src="<%= src %><%= src.indexOf('?') === -1 ? '?v=' + assetVersion : '' %>"></script>
   <% }); %>
 </body>
 </html>
