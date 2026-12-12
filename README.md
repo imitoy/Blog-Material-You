@@ -193,7 +193,9 @@ $$
 更多内容……
 ```
 
-Bilingual posts: keep the Chinese body in the Markdown body and put the English body in the `content_en` frontmatter field (a YAML block scalar or a single-quoted string both work). `/api/posts/:slug` then returns `html` and `htmlEn`, and the per-route SEO metadata switches to the English title/description when `title_en` is present.
+Bilingual posts: keep the Chinese body in the Markdown body and put the English body in the `content_en` frontmatter field (a YAML block scalar or a single-quoted string both work). `/api/posts/:slug` then returns `html` and `htmlEn`.
+
+**How the site picks a language**: `/post/<slug>/` reads the request's `Accept-Language`. Unless the reader prefers Chinese, a post with a non-empty `content_en` renders the English title and body, and the SEO metadata and list titles follow; otherwise the Chinese original is shown. The rule lives in `src/lib/locale.ts`. There is no cookie and no `/en/` prefix: one URL returns different bodies per request header, so the response carries `Vary: Accept-Language`. The rule is the same everywhere — see "Interface language".
 
 Lists may be written either as YAML sequences (`[Docker, Linux]`, `- Docker`) or as a comma-separated string — the admin editor sends the latter. If a file's YAML is malformed the app falls back to a tolerant line-based parser (the same behaviour as the previous Lua implementation) and logs a warning instead of dropping the file.
 
@@ -216,7 +218,7 @@ title_en: About Me
 这里是页面正文。
 ```
 
-For backwards compatibility with the previous storage, the English body may instead live in a sibling file `blog/pages/<slug>.en.json` containing `{"content_en": "…"}`. The frontmatter field wins; the sidecar is only read when it is absent. When both an English title and an English body are available, `/pages/<slug>/` renders the English variant.
+For backwards compatibility with the previous storage, the English body may instead live in a sibling file `blog/pages/<slug>.en.json` containing `{"content_en": "…"}`. The frontmatter field wins; the sidecar is only read when it is absent. The language rule is the same as for posts: a reader who prefers English and a page that carries an English body get the English variant, otherwise Chinese.
 
 ### Talks (动态) — `blog/talks/<unixtime>.md`
 
@@ -390,6 +392,42 @@ the CJK file then grows to about 5 MB for the whole CJK block.
 The font is licensed under the **SIL Open Font License 1.1**; the license text ships
 next to the files as `blog/public/fonts/OFL.txt`.
 
+
+## Interface language (UI strings)
+
+The interface text lives in `src/lib/ui-strings.ts`, as **two complete catalogs — English and Chinese**. English is both the default and the fallback: when the browser asks for a language we do not ship, the page renders in English rather than blank or showing raw keys. The two catalogs must share exactly the same keys, which `npm test` enforces (`src/lib/ui-strings.test.ts`).
+
+**One rule for everything a reader can see** — interface text, article bodies, list titles, excerpts, search results:
+
+1. Read `Accept-Language`. An explicit Chinese preference → Chinese; everything else (English, French, Japanese, or no header at all) → **English first**.
+2. Each item then decides for itself: show the version in that language if it exists, otherwise fall back to the one that does (the Chinese original).
+
+Interface and content are still resolved separately — an English interface is the default for everyone, but a Chinese-reading visitor must keep Chinese articles:
+
+| Browser language | UI strings | With `content_en` / `title_en` | Without an English version |
+|---|---|---|---|
+| `en` / `en-US` | English | **English** | Chinese (original) |
+| `zh` / `zh-CN` | Chinese | Chinese | Chinese |
+| anything else (fr, ja, …) | English (fallback) | **English** | Chinese (original) |
+| no `Accept-Language` (curl, crawlers, static build) | English | **English** (was Chinese; now flipped) | Chinese (original) |
+
+List pages (home, `/posts/`, archives, tag/category listings) resolve titles and excerpts per item: `title_en` when the reader prefers English and the title exists, otherwise the original. Search behaves the same way — scoring still looks at both languages, only the printed title follows the preference.
+
+`<html lang>` states the **interface** language; `.markdown-content` carries the body's own `lang` (`language.original` when untranslated), so "English interface + Chinese article" is described correctly on both.
+
+**Config** (`_config.yml`):
+
+```yaml
+language:
+  ui: en                # interface fallback language
+  available: [en, zh]   # languages the interface may pick; narrow it to pin one
+  content: en           # content language to prefer when the browser has no usable one
+  original: zh-CN       # language the Markdown bodies are written in (lang + last fallback)
+```
+
+The legacy form `language: zh-CN` (a bare string) still works and means `original`; the other three keep their defaults. Each `menu[].text` accepts three forms: a catalog key (`nav_home`, follows the language), a literal (identical everywhere), or `{ en: Home, zh: 首页 }`.
+
+Overrides under `strings:` are **site-level rewording** and apply to every language — they are not translations. Only en and zh catalogs ship: adding a language means adding a complete third catalog.
 
 ## Seamless navigation
 

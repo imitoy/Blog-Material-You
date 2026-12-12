@@ -30,8 +30,32 @@ keywords: []
 # 作者名。写入 meta author。留空则不输出。
 author: ''
 
-# 页面语言，写入 <html lang="…">。
-language: zh-CN
+# ===== 语言 =====
+# 一条统一规则：凡是被看到的文字（界面文案、文章正文、列表标题、摘要），
+# 都按浏览器的 Accept-Language 选语言——有对应语言就用对应语言，没有就回退到
+# 实际存在的那一份。默认是英文：浏览器语言不是中文时，只要该内容有英文版本，
+# 就显示英文。
+#
+#   ui         界面文案的兜底语言（浏览器语言不在 available 里时用它）。
+#   available  允许被选中的界面语言。只有 en / zh 两套完整文案；收窄即强制单一语言。
+#   content    浏览器没有可用偏好时（法语、日语、或干脆没有 Accept-Language），
+#              优先显示哪种语言的内容。默认 en。
+#   original   正文 Markdown 本身写的语言（BCP-47）。只用于两件事：未被翻译的
+#              正文的 lang 属性，以及最终回退。中文原文不会被误标成 lang="en"。
+#
+# 组合示例（英文优先级默认开启）：
+#   英文浏览器  → 英文界面 + 有英文版就英文正文/标题 + 没有就中文原文
+#   中文浏览器  → 中文界面 + 中文正文/标题
+#   法语浏览器  → 英文界面 + 有英文版就英文，否则中文原文
+#   无 Accept-Language（curl / 爬虫 / 静态构建）→ 同法语：默认英文
+#
+# 也兼容旧写法 `language: zh-CN`（一个字符串）：它的含义是 original，
+# 其余三个取内置默认值。
+language:
+  ui: en
+  available: [en, zh]
+  content: en
+  original: zh-CN
 
 # 站点对外地址，用于 canonical 链接、sitemap.xml 与 rss.xml。
 # 例如 https://blog.example.com（末尾不要加 /）。留空则使用相对路径。
@@ -62,39 +86,43 @@ theme:
 # route   目标地址
 # icon    图标路径（public 目录下，或完整地址）
 # pageTitle / pageDesc 可选，取值为下方 strings 里的键名，用于该页面的标题与说明
+# 侧边栏导航。text 可以写内置文案的键（nav_home 等，随界面语言切换），
+# 也可以写死文本（各语言都一样），或写成 per-language 对象：
+#   - text: { en: Home, zh: 首页 }
+#     route: /
 menu:
-  - text: 首页
+  - text: nav_home
     icon: /icon/home.svg
     route: /
-  - text: 文章
+  - text: nav_posts
     icon: /icon/article.svg
     route: /posts/
     pageTitle: page_posts
     pageDesc: page_posts_desc
-  - text: 标签
+  - text: nav_tags
     icon: /icon/tag.svg
     route: /tags/
     pageTitle: page_tags
     pageDesc: page_tags_desc
-  - text: 分类
+  - text: nav_categories
     icon: /icon/category.svg
     route: /categories/
     pageTitle: page_categories
     pageDesc: page_categories_desc
-  - text: 动态
+  - text: nav_moments
     icon: /icon/chat.svg
     route: /talks/
     pageTitle: page_moments
     pageDesc: page_moments_desc
-  - text: 关于
+  - text: nav_about
     icon: /icon/person.svg
     route: /about/
-  - text: 归档
+  - text: nav_archives
     icon: /icon/archive.svg
     route: /archives/
     pageTitle: page_archives
     pageDesc: page_archives_desc
-  - text: 友链
+  - text: nav_friends
     icon: /icon/friends.svg
     route: /friends/
     pageTitle: page_friends

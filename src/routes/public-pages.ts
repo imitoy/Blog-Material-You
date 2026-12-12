@@ -22,8 +22,10 @@ import {
 import { getPage, listPages } from '../content/pages.ts';
 import { listTalks } from '../content/talks.ts';
 import { listFriends } from '../content/friends.ts';
-import { getSiteSettings } from '../site-config.ts';
+import { getSiteSettings, requestLanguage } from '../site-config.ts';
 import { renderMarkdown } from '../lib/markdown.ts';
+import { englishVariant, preferredContentLanguage } from '../lib/locale.ts';
+import type { UiLanguage } from '../lib/ui-strings.ts';
 import { searchPosts } from '../lib/search.ts';
 import { renderPage, type PageSeo } from '../render/engine.ts';
 import { seoForNotFound, seoForRoute } from '../render/seo.ts';
@@ -59,8 +61,30 @@ const VIEW_SCRIPTS: Record<string, string[]> = {
   'game/2048': ['/js/game-2048.js'],
 };
 
+/**
+ * Whether the reader should be shown English versions where they exist.
+ *
+ * Interface language and content preference are resolved separately: an English
+ * interface is the default for everyone, but a Chinese-reading visitor must keep
+ * Chinese articles.
+ */
+function prefersEnglish(req: express.Request): boolean {
+  return (
+    preferredContentLanguage(
+      req.headers['accept-language'],
+      getSiteSettings().languages.content,
+    ) === 'en'
+  );
+}
+
+/** The interface language this request should be rendered in. */
+function uiLanguageOf(req: express.Request): UiLanguage {
+  return requestLanguage(req.headers['accept-language']);
+}
+
 /** Render a view with the shared SEO/currentPath/styles prelude. */
 async function page(
+  req: express.Request,
   res: express.Response,
   view: string,
   data: Record<string, unknown>,
@@ -75,10 +99,16 @@ async function page(
   } catch (err) {
     console.warn('[visits] could not record the blog visit:', (err as Error).message);
   }
+  // Interface language and content language are two separate decisions on
+  // purpose: a French reader gets the English UI and, unless the document has a
+  // `content_en` body, the Chinese article. See README ("How the site picks a
+  // language").
+  const language = uiLanguageOf(req);
   const html = await renderPage(
     view,
     {
       ...data,
+      language,
       seo,
       currentPath,
       styles: VIEW_STYLES[view] ?? [],
@@ -86,12 +116,18 @@ async function page(
     },
     layout,
   );
+  // The same URL now returns a different body per `Accept-Language`, so any
+  // shared cache (CDN, reverse proxy) must key on it. Without this a proxy can
+  // hand an English reader the cached Chinese copy — or the reverse — and the
+  // page looks like the negotiation silently failed.
+  res.vary('Accept-Language');
   res.type('html').send(html);
 }
 
-async function notFound(res: express.Response, path: string): Promise<void> {
+async function notFound(req: express.Request, res: express.Response, path: string): Promise<void> {
   const html = await renderPage('pages/404', {
-    seo: seoForNotFound(path),
+    language: uiLanguageOf(req),
+    seo: seoForNotFound(path, uiLanguageOf(req)),
     currentPath: path,
   });
   res.status(404).type('html').send(html);
@@ -102,13 +138,14 @@ export function createPublicPagesRouter(): Router {
 
   // ===================== Home =====================
 
-  router.get('/', async (_req, res, next) => {
+  router.get('/', async (req, res, next) => {
     try {
       await page(
+        req,
         res,
         'pages/home',
-        { posts: activePosts().map(toSummary) },
-        seoForRoute('/'),
+        { posts: activePosts().map((post) => toSummary(post, prefersEnglish(req))) },
+        seoForRoute('/', uiLanguageOf(req)),
         '/',
       );
     } catch (err) {
@@ -118,13 +155,13 @@ export function createPublicPagesRouter(): Router {
 
   // ===================== Posts =====================
 
-  router.get('/posts', async (_req, res, next) => {
+  router.get('/posts', async (req, res, next) => {
     try {
       const years = groupByYear(activePosts()).map((group) => ({
         year: group.year,
-        posts: group.posts.map(toSummary),
+        posts: group.posts.map((post) => toSummary(post, prefersEnglish(req))),
       }));
-      await page(res, 'pages/posts', { years }, seoForRoute('/posts/'), '/posts/');
+      await page(req, res, 'pages/posts', { years }, seoForRoute('/posts/', uiLanguageOf(req)), '/posts/');
     } catch (err) {
       next(err);
     }
@@ -135,23 +172,34 @@ export function createPublicPagesRouter(): Router {
       const slug = String(req.params.slug);
       const post = getPost(slug);
       if (!post) {
-        await notFound(res, `/post/${slug}`);
+        await notFound(req, res, `/post/${slug}`);
         return;
       }
-      const primary = renderMarkdown(post.content, true);
+      // `Accept-Language` picks the language of the *body*; the stored Chinese
+      // Markdown stays the default. A reader whose system language is English
+      // and whose article has a `content_en` body gets that body, otherwise the
+      // Chinese one — see src/lib/locale.ts for the rule and why there is no
+      // cookie or /en/ prefix.
+      const translated = englishVariant(post);
+      const english = prefersEnglish(req) ? translated : null;
+      const body = renderMarkdown(english ? english.content : post.content, true);
+      // SEO follows the language actually rendered, so the tab matches the body.
+      const seo = seoForRoute(`/post/${encodeURIComponent(slug)}`, english ? 'en' : 'zh');
       await page(
+        req,
         res,
         'pages/post',
         {
           post,
-          postTitle: post.title,
-          contentHtml: primary.html,
-          toc: primary.toc,
+          postTitle: english ? english.title : post.title,
+          contentHtml: body.html,
+          toc: body.toc,
           cats: post.categories,
           tags: post.tags,
+          contentLang: english ? 'en' : getSiteSettings().languages.original,
           commentsEnabled: getSiteSettings().features.comments,
         },
-        seoForRoute(`/post/${encodeURIComponent(slug)}`),
+        seo,
         '/posts/',
       );
     } catch (err) {
@@ -161,9 +209,9 @@ export function createPublicPagesRouter(): Router {
 
   // ===================== Tags =====================
 
-  router.get('/tags', async (_req, res, next) => {
+  router.get('/tags', async (req, res, next) => {
     try {
-      await page(res, 'pages/tags', { tags: buildTagIndex(activePosts()) }, seoForRoute('/tags/'), '/tags/');
+      await page(req, res, 'pages/tags', { tags: buildTagIndex(activePosts()) }, seoForRoute('/tags/', uiLanguageOf(req)), '/tags/');
     } catch (err) {
       next(err);
     }
@@ -172,9 +220,9 @@ export function createPublicPagesRouter(): Router {
   router.get('/tags/:name', async (req, res, next) => {
     try {
       const name = String(req.params.name);
-      const items = postsByTag(name, listPosts()).map(toSummary);
-      const seo = seoForRoute(`/tags/${encodeURIComponent(name)}`);
-      await page(res, 'pages/list', { title: name, description: seo.desc, items }, seo, '/tags/');
+      const items = postsByTag(name, listPosts()).map((post) => toSummary(post, prefersEnglish(req)));
+      const seo = seoForRoute(`/tags/${encodeURIComponent(name)}`, uiLanguageOf(req));
+      await page(req, res, 'pages/list', { title: name, description: seo.desc, items }, seo, '/tags/');
     } catch (err) {
       next(err);
     }
@@ -182,13 +230,14 @@ export function createPublicPagesRouter(): Router {
 
   // ===================== Categories =====================
 
-  router.get('/categories', async (_req, res, next) => {
+  router.get('/categories', async (req, res, next) => {
     try {
       await page(
+        req,
         res,
         'pages/categories',
         { cats: buildCategoryIndex(activePosts()) },
-        seoForRoute('/categories/'),
+        seoForRoute('/categories/', uiLanguageOf(req)),
         '/categories/',
       );
     } catch (err) {
@@ -199,9 +248,9 @@ export function createPublicPagesRouter(): Router {
   router.get('/categories/:name', async (req, res, next) => {
     try {
       const name = String(req.params.name);
-      const items = postsByCategory(name, listPosts()).map(toSummary);
-      const seo = seoForRoute(`/categories/${encodeURIComponent(name)}`);
-      await page(res, 'pages/list', { title: name, description: seo.desc, items }, seo, '/categories/');
+      const items = postsByCategory(name, listPosts()).map((post) => toSummary(post, prefersEnglish(req)));
+      const seo = seoForRoute(`/categories/${encodeURIComponent(name)}`, uiLanguageOf(req));
+      await page(req, res, 'pages/list', { title: name, description: seo.desc, items }, seo, '/categories/');
     } catch (err) {
       next(err);
     }
@@ -209,13 +258,13 @@ export function createPublicPagesRouter(): Router {
 
   // ===================== Archives =====================
 
-  router.get('/archives', async (_req, res, next) => {
+  router.get('/archives', async (req, res, next) => {
     try {
       const years = groupByYear(archivedPosts()).map((group) => ({
         year: group.year,
-        posts: group.posts.map(toSummary),
+        posts: group.posts.map((post) => toSummary(post, prefersEnglish(req))),
       }));
-      await page(res, 'pages/archives', { years }, seoForRoute('/archives/'), '/archives/');
+      await page(req, res, 'pages/archives', { years }, seoForRoute('/archives/', uiLanguageOf(req)), '/archives/');
     } catch (err) {
       next(err);
     }
@@ -223,21 +272,34 @@ export function createPublicPagesRouter(): Router {
 
   // ===================== Talks / friends =====================
 
-  router.get('/talks', async (_req, res, next) => {
+  router.get('/talks', async (req, res, next) => {
     try {
       const talks = listTalks().map((talk) => ({
         ...talk,
         html: renderMarkdown(talk.content, true).html,
       }));
-      await page(res, 'pages/talks', { talks }, seoForRoute('/talks/'), '/talks/');
+      await page(req, res, 'pages/talks', { talks }, seoForRoute('/talks/', uiLanguageOf(req)), '/talks/');
     } catch (err) {
       next(err);
     }
   });
 
-  router.get('/friends', async (_req, res, next) => {
+  router.get('/friends', async (req, res, next) => {
     try {
-      await page(res, 'pages/friends', { list: listFriends() }, seoForRoute('/friends/'), '/friends/');
+      // Friend cards carry optional English text; resolve it here so the list
+      // follows the same rule as everything else (and a Chinese reader no longer
+      // gets an English-only friend entry, which the old template did).
+      const english = prefersEnglish(req);
+      const list = listFriends().map((friend) =>
+        english
+          ? {
+              ...friend,
+              title: friend.titleEn.trim() !== '' ? friend.titleEn : friend.title,
+              descr: friend.descrEn.trim() !== '' ? friend.descrEn : friend.descr,
+            }
+          : friend,
+      );
+      await page(req, res, 'pages/friends', { list }, seoForRoute('/friends/', uiLanguageOf(req)), '/friends/');
     } catch (err) {
       next(err);
     }
@@ -245,9 +307,9 @@ export function createPublicPagesRouter(): Router {
 
   // ===================== Status / auth / game =====================
 
-  router.get('/status', async (_req, res, next) => {
+  router.get('/status', async (req, res, next) => {
     try {
-      await page(res, 'pages/status', {}, seoForRoute('/status/'), '/status/');
+      await page(req, res, 'pages/status', {}, seoForRoute('/status/', uiLanguageOf(req)), '/status/');
     } catch (err) {
       next(err);
     }
@@ -258,6 +320,7 @@ export function createPublicPagesRouter(): Router {
       const email = getVisitorEmail(req);
       const visitor = email ? getVisitor(email) : null;
       await page(
+        req,
         res,
         'pages/auth',
         {
@@ -266,7 +329,7 @@ export function createPublicPagesRouter(): Router {
           authUser: visitor?.name ?? '',
           authPerms: visitor?.permissions ?? [],
         },
-        seoForRoute('/auth/'),
+        seoForRoute('/auth/', uiLanguageOf(req)),
         '/auth/',
       );
     } catch (err) {
@@ -284,9 +347,9 @@ export function createPublicPagesRouter(): Router {
     res.redirect(303, '/auth/');
   });
 
-  router.get('/2048', async (_req, res, next) => {
+  router.get('/2048', async (req, res, next) => {
     try {
-      await page(res, 'game/2048', {}, seoForRoute('/2048/'), '/2048/');
+      await page(req, res, 'game/2048', {}, seoForRoute('/2048/', uiLanguageOf(req)), '/2048/');
     } catch (err) {
       next(err);
     }
@@ -304,11 +367,12 @@ export function createPublicPagesRouter(): Router {
       // Gated at request time (not mount time) so toggling `features.search` in
       // _config.yml takes effect without a restart.
       if (!getSiteSettings().features.search) {
-        await notFound(res, '/search/');
+        await notFound(req, res, '/search/');
         return;
       }
-      const outcome = searchPosts(req.query.q);
+      const outcome = searchPosts(req.query.q, { preferEnglish: prefersEnglish(req) });
       await page(
+        req,
         res,
         'pages/search',
         {
@@ -321,7 +385,7 @@ export function createPublicPagesRouter(): Router {
           // the index but let crawlers follow the links to the posts themselves.
           headExtra: '<meta name="robots" content="noindex, follow">',
         },
-        seoForRoute('/search/'),
+        seoForRoute('/search/', uiLanguageOf(req)),
         '/search/',
       );
     } catch (err) {
@@ -332,26 +396,37 @@ export function createPublicPagesRouter(): Router {
   // ===================== Pages =====================
 
   /** `/about/` and any other page slug rendered at `/pages/<slug>/`. */
-  async function renderSinglePage(res: express.Response, slug: string, path: string, next: express.NextFunction) {
+  async function renderSinglePage(
+    req: express.Request,
+    res: express.Response,
+    slug: string,
+    path: string,
+    next: express.NextFunction,
+  ) {
     try {
       const found = getPage(slug);
       if (!found) {
-        await notFound(res, path);
+        await notFound(req, res, path);
         return;
       }
-      const primary = renderMarkdown(found.content, true);
-      // The body always shows the default language, exactly like posts; the
-      // English fields are used for SEO metadata (see render/seo.ts).
+      // Same rule as posts: English only when the reader prefers it *and* the
+      // page actually carries a `content_en` body (frontmatter or the legacy
+      // `<slug>.en.json` sidecar, both folded into `contentEn` by pages.ts).
+      const translated = englishVariant(found);
+      const english = prefersEnglish(req) ? translated : null;
+      const body = renderMarkdown(english ? english.content : found.content, true);
       await page(
+        req,
         res,
         'pages/page',
         {
           page: found,
-          pageTitle: found.title,
-          pageHtml: primary.html,
-          toc: primary.toc,
+          pageTitle: english ? english.title : found.title,
+          pageHtml: body.html,
+          toc: body.toc,
+          contentLang: english ? 'en' : getSiteSettings().languages.original,
         },
-        seoForRoute(path),
+        seoForRoute(path, english ? 'en' : 'zh'),
         path,
       );
     } catch (err) {
@@ -359,13 +434,13 @@ export function createPublicPagesRouter(): Router {
     }
   }
 
-  router.get('/about', async (_req, res, next) => {
-    await renderSinglePage(res, 'about', '/about/', next);
+  router.get('/about', async (req, res, next) => {
+    await renderSinglePage(req, res, 'about', '/about/', next);
   });
 
   router.get('/pages/:slug', async (req, res, next) => {
     const slug = String(req.params.slug);
-    await renderSinglePage(res, slug, `/pages/${slug}/`, next);
+    await renderSinglePage(req, res, slug, `/pages/${slug}/`, next);
   });
 
   // ===================== Feeds =====================

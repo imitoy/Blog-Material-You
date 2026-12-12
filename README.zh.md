@@ -190,7 +190,9 @@ $$
 更多内容……
 ```
 
-双语文章：中文正文放在 Markdown 正文中，英文正文放在 `content_en` frontmatter 字段里（YAML 块标量或单引号字符串均可）。此时 `/api/posts/:slug` 会同时返回 `html` 和 `htmlEn`；当 `title_en` 存在时，逐路由 SEO 元数据也会切换为英文标题与描述。
+双语文章：中文正文放在 Markdown 正文中，英文正文放在 `content_en` frontmatter 字段里（YAML 块标量或单引号字符串均可）。此时 `/api/posts/:slug` 会同时返回 `html` 和 `htmlEn`。
+
+**前台如何选择语言**：`/post/<slug>/` 读取请求的 `Accept-Language`。读者不偏好中文、且该文有非空的 `content_en` 时，渲染英文标题与正文，SEO 元数据与列表标题也跟着用英文；否则显示中文原文。判定逻辑集中在 `src/lib/locale.ts`，不设 cookie，也不做 `/en/` 前缀——同一 URL 按请求头返回不同正文，因此响应带 `Vary: Accept-Language`。规则全站统一，详见「界面语言（多语言文案）」。
 
 列表既可以写成 YAML 序列（`[Docker, Linux]`、`- Docker`），也可以写成逗号分隔的字符串——管理后台的编辑器发送的是后者。若文件的 YAML 格式有误，程序会退回使用容错的逐行解析器（与旧 Lua 实现的行为一致）并输出警告，而不会丢弃该文件。
 
@@ -213,7 +215,7 @@ title_en: About Me
 这里是页面正文。
 ```
 
-为了兼容旧版存储，英文正文也可以放在同级文件 `blog/pages/<slug>.en.json` 中，内容形如 `{"content_en": "…"}`。frontmatter 字段优先；只有字段缺失时才会读取该旁路文件。当英文标题和英文正文都存在时，`/pages/<slug>/` 会渲染英文版本。
+为了兼容旧版存储，英文正文也可以放在同级文件 `blog/pages/<slug>.en.json` 中，内容形如 `{"content_en": "…"}`。frontmatter 字段优先；只有字段缺失时才会读取该旁路文件。语言选择规则与文章一致：首选英语且有英文正文时 `/pages/<slug>/` 渲染英文版本，否则中文。
 
 ### 动态 —— `blog/talks/<unixtime>.md`
 
@@ -356,6 +358,42 @@ MAPLE_TTF=/path/to/MapleMono-NF-CN-Regular.ttf bash scripts/build-fonts.sh
 字体以 **SIL Open Font License 1.1** 授权，许可全文随字体一起放在
 `blog/public/fonts/OFL.txt`。
 
+
+## 界面语言（多语言文案）
+
+界面文案放在 `src/lib/ui-strings.ts`，**英文与中文各一套完整目录**。英文是默认语言，也是兜底：浏览器要的语言我们没有，就渲染英文，而不是空白或裸键名。两套目录的键集必须完全一致，`npm test` 会检查（`src/lib/ui-strings.test.ts`）。
+
+**一条统一规则，适用于所有看得见的文字**（界面文案、文章正文、列表标题、摘要、搜索结果）：
+
+1. 读 `Accept-Language`。读者明确偏好中文 → 中文；其它一切情况（英文、法语/日语、或者没有这个请求头）→ **英文优先**。
+2. 每一项各自判断：该语言有版本就用该语言的版本，没有就回退到实际存在的那一份（中文原文）。
+
+界面语言与内容语言仍分开判断——英文界面是所有人的默认，但中文读者必须看到中文文章：
+
+| 浏览器语言 | 界面文案 | 有 `content_en` / `title_en` | 没有英文版本 |
+|---|---|---|---|
+| `en` / `en-US` | 英文 | **英文** | 中文（原文） |
+| `zh` / `zh-CN` | 中文 | 中文 | 中文 |
+| 其它（法语、日语…） | 英文（兜底） | **英文** | 中文（原文） |
+| 无 `Accept-Language`（curl、爬虫、静态构建） | 英文 | **英文**（原先是中文，现已翻转） | 中文（原文） |
+
+列表页（首页、`/posts/`、归档、标签/分类列表）的标题与摘要同样是逐项判断：`title_en` 存在且读者偏好英文 → 显示英文标题，否则显示原文标题。搜索结果同理（打分同时看两种语言，只有显示跟随偏好）。
+
+`<html lang>` 写的是**界面**语言；正文所在的 `.markdown-content` 另外带一个 `lang`（未翻译时是 `language.original`），所以「英文界面 + 中文文章」时两者都对。
+
+**配置**（`_config.yml`）：
+
+```yaml
+language:
+  ui: en                # 界面文案的兜底语言
+  available: [en, zh]   # 允许被 Accept-Language 选中的界面语言；收窄即强制
+  content: en           # 没有可用偏好时优先显示的内容语言（默认 en）
+  original: zh-CN       # 正文 Markdown 本身的语言：用于未翻译正文的 lang 属性与最终回退
+```
+
+旧写法 `language: zh-CN`（一个字符串）仍然可用，含义等于 `original`，其余三项取默认值。侧边栏 `menu[].text` 也支持三种写法：内置键（`nav_home`，随语言切换）、固定文本（各语言相同）、或 `{ en: Home, zh: 首页 }`。
+
+`strings:` 下的覆盖是**站点级改写**，对两种语言都生效（它不是翻译，而是你对自己站点的措辞选择）。没有译文可挂的占位：目前只有 en / zh 两套目录，新增语言需要同时补一份完整目录。
 
 ## 无缝导航
 
